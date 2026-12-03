@@ -1,5 +1,7 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
 import { adultEnvironment, ADULT_LIGHTING } from './adult-scene.js?v=flame1';
+import { LEVELS, STATION_NAMES } from './levels.js';
+import { stationZ } from './route.js';
 
 // 六個關卡場景。buildScene(scene, theme, lights) 回傳 { update(elapsed), dispose() }
 // 效能：不會動的物件在建好後依材質合併成少數幾個網格（大幅減少繪製次數），燈泡用 InstancedMesh
@@ -347,9 +349,34 @@ export const THEME_LIGHTING = {
 };
 const BUILDERS = { carnival, candy, snow, beach, graveyard, moon };
 
+function addStationSigns(kit, theme, mode) {
+  const level = LEVELS.findIndex(l => l.theme === theme);
+  const names = STATION_NAMES[mode][level];
+  const post = std(mode === 'child' ? 0x285063 : 0x3b4444);
+  names.forEach((name, wave) => {
+    const accent = (mode === 'child' ? ['#6be4ff', '#ffe078', '#d4aaff'] : ['#91c7bb', '#edbd6f', '#f0846e'])[wave];
+    const sign = kit.group(wave % 2 === 0 ? -3.6 : 3.6, 0, stationZ(wave) - 6);
+    sign.rotation.y = wave % 2 === 0 ? .24 : -.24;
+    kit.mesh(new THREE.BoxGeometry(.11, 2.3, .11), post, 0, 1.15, 0, sign);
+    kit.mesh(new THREE.BoxGeometry(2.1, .83, .12), post, 0, 2.35, 0, sign);
+    const map = canvasTexture(256, (g, size) => {
+      g.fillStyle = '#091c24'; g.fillRect(0, 0, size, size);
+      g.strokeStyle = accent; g.lineWidth = 8; g.strokeRect(9, 14, 238, 228);
+      g.textAlign = 'center'; g.fillStyle = accent; g.font = 'bold 42px sans-serif';
+      g.fillText(`戰點 ${wave + 1}`, 128, 88);
+      g.fillStyle = '#f5ffff'; g.font = 'bold 43px sans-serif';
+      g.fillText(name, 128, 174, 218);
+    });
+    kit.mesh(new THREE.PlaneGeometry(2.04, .78), glow(0xffffff, { map }), 0, 2.35, .062, sign);
+  });
+}
+
 export function buildScene(scene, theme, lights, mode = 'child') {
   const root = new THREE.Group(); scene.add(root);
-  const kit = makeKit(root); if (mode === 'adult') adultEnvironment(kit, theme, { canvasTexture, grungeTexture }); else BUILDERS[theme](kit); bakeStatic(root);
+  const kit = makeKit(root);
+  if (mode === 'adult') adultEnvironment(kit, theme, { canvasTexture, grungeTexture }); else BUILDERS[theme](kit);
+  addStationSigns(kit, theme, mode);
+  bakeStatic(root);
   const cfg = mode === 'adult' ? ADULT_LIGHTING[theme] : THEME_LIGHTING[theme];
   scene.fog.color.setHex(cfg.fog[0]); scene.fog.density = cfg.fog[1]; scene.background.setHex(cfg.fog[0]);
   lights.hemi.color.setHex(cfg.hemi[0]); lights.hemi.groundColor.setHex(cfg.hemi[1]); lights.hemi.intensity = cfg.hemi[2];

@@ -7,7 +7,7 @@
   <meta name="google" content="notranslate">
   <meta name="format-detection" content="telephone=no">
   <title>冰水特攻隊 3D</title>
-  <link rel="stylesheet" href="styles.css?v=flame1">
+  <link rel="stylesheet" href="styles.css?v=rail1">
 </head>
 <body class="notranslate">
   <main id="gameShell">
@@ -18,6 +18,12 @@
       <div class="score"><span>分數</span><strong id="score">0</strong><button id="muteButton" class="mute" type="button">🔊</button></div>
     </header>
     <div id="levelInfo" class="level-info"></div>
+    <div id="routeFade" class="route-fade" aria-hidden="true"></div>
+    <div id="routeCard" class="route-card" hidden>
+      <span id="routeStatus" role="status"></span>
+      <strong id="routeDestination"></strong>
+      <progress id="routeProgress" max="1" value="0" aria-label="移動進度"></progress>
+    </div>
     <div class="effect shield-fx" aria-hidden="true"></div>
     <div class="effect stop-fx" aria-hidden="true"></div>
     <div class="crosshair" aria-hidden="true"><i></i><i></i></div>
@@ -26,8 +32,15 @@
     <div id="filmFx" class="film-fx" aria-hidden="true"></div>
     <div id="hitFlash" class="hit-flash"></div>
     <div id="message" class="message" aria-live="polite"></div>
+    <aside class="play-settings" aria-label="操控與畫質">
+      <div class="settings-row"><button id="gestureButton" type="button" aria-pressed="false">啟用手勢</button>
+        <label for="qualitySelect">畫質 <select id="qualitySelect"><option value="auto">自動</option><option value="0">精緻</option><option value="1">均衡</option><option value="2">流暢</option></select></label></div>
+      <span id="gestureStatus" role="status">食指瞄準 · 捏合射擊</span>
+      <small id="performanceReadout">自動畫質 · 遊戲開始後測量</small>
+      <div id="handPreview" hidden><video id="handVideo" autoplay muted playsinline aria-label="本機手勢相機預覽"></video><span>鏡像預覽 · 影像不會上傳</span></div>
+    </aside>
     <section id="startPanel" class="panel">
-      <p class="eyebrow">3D WATER BLASTER</p>
+      <p class="eyebrow">MEDIAPIPE · GESTURE ARCADE</p>
       <h1>冰水特攻隊</h1>
       <p id="panelText">選擇適合你的版本。兩種版本都能轉動手機瞄準、按住畫面噴水。</p>
       <div class="mode-options">
@@ -36,9 +49,9 @@
       </div>
       <button id="startButton" class="start-level" type="button" hidden>開始</button>
       <div id="levelGrid" class="level-grid" aria-label="選擇關卡"></div>
-      <small>iPhone 會詢問動作與方向權限</small>
+      <small>手勢：移動食指瞄準，捏合拇指持續射擊，放開停止。<br>點左下角「啟用手勢」允許相機；也可使用手機體感或拖曳。</small>
     </section>
   </main>
-  <script type="module" src="src/game.js?v=flame1"></script>
+  <script type="module" src="src/game.js?v=rail1"></script>
 </body>
 </html>

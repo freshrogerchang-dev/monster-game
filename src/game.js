@@ -1,10 +1,13 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
-import { bakeStatic, buildScene } from './scene.js?v=flame1';
+import { HandControls } from './hand-controls.js';
+import { FrameQuality, qualityRatios, QUALITY_NAMES } from './quality.js';
+import { bakeStatic, buildScene } from './scene.js?v=rail1';
 import { createFirearm } from './weapon-model.js?v=flame1';
 import { WEAPONS, WEAPON_ORDER, createLoadout, fireWeapon, hitWithBullet, hitWithFlame, reloadWeapon, selectWeapon, switchWeapon, tickBurn, tickWeapon, useFlamer } from './weapons.js?v=flame1';
 import { animateZombie, createZombieModel, ZOMBIE_TYPES } from './zombie.js?v=flame1';
 import { initAudio, isMuted, setFlaming, setSpraying, sfx, toggleMute } from './audio.js?v=flame1';
-import { LEVELS, MAX_ALIVE, loadProgress, saveProgress, waveTypes } from './levels.js';
+import { LEVELS, MAX_ALIVE, STATION_NAMES, loadProgress, saveProgress, waveTypes } from './levels.js';
+import { createTravel, nextStation, stationZ, stepTravel } from './route.js';
 import { advanceEnemy, applyModeStats, applyPowerUp, applyWater, clamp, emptyBoosts, enemyTimeScale, MODE_RULES, MAX_AIM_PITCH, MAX_AIM_YAW, MIN_AIM_PITCH, POWER_UP_TYPES, relativeAngle, resolveContact, stepAim, tickBoosts } from './mechanics.js';
 
 const EYE_HEIGHT = 2.05, GYRO_SENSITIVITY = .5, AIM_SMOOTHING = 3, AIM_MAX_SPEED = .9;
@@ -27,25 +30,52 @@ const ui = { shell: $('#gameShell'), levelInfo: $('#levelInfo'), mute: $('#muteB
 
 // ── 渲染器：畫面不順時自動降低解析度，最後關掉陰影 ──
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-const quality = { ratios: [Math.min(devicePixelRatio, 1.75), 1.25, 1], level: 0, frames: 0, time: 0 };
+const quality = new FrameQuality();
+quality.ratios = qualityRatios(devicePixelRatio);
 renderer.setPixelRatio(quality.ratios[0]); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
 function watchPerformance(dt) {
-  quality.frames++; quality.time += dt;
-  if (quality.time < 2.5) return; const fps = quality.frames / quality.time; quality.frames = 0; quality.time = 0;
-  if (fps >= 40 || quality.level >= quality.ratios.length) return;
-  quality.level++;
-  if (quality.level < quality.ratios.length) renderer.setPixelRatio(quality.ratios[quality.level]);
-  else { renderer.shadowMap.enabled = false; lights.sun.castShadow = false; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); }); }
+  const previous = quality.level, report = quality.sample(dt);
+  if (!report) return;
+  if (previous !== quality.level) applyQuality();
+  $('#performanceReadout').textContent = `${Math.round(report.fps)} FPS · P95 ${report.p95.toFixed(1)} ms · ${QUALITY_NAMES[quality.level]} · ${renderer.info.render.calls} draws`;
+}
+function applyQuality() {
+  renderer.setPixelRatio(quality.ratios[quality.level]);
+  const shadows = quality.level < 2;
+  if (renderer.shadowMap.enabled !== shadows) {
+    renderer.shadowMap.enabled = shadows; lights.sun.castShadow = shadows;
+    scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); });
+  }
   resize();
 }
 
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0b1a26); scene.fog = new THREE.FogExp2(0x1a2240, 0.018);
-const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, .05, 200); camera.position.set(0, EYE_HEIGHT, 4.8); camera.rotation.order = 'YXZ'; scene.add(camera);
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, .05, 200); camera.position.set(0, EYE_HEIGHT, stationZ(0)); camera.rotation.order = 'YXZ'; scene.add(camera);
 const lights = { hemi: new THREE.HemisphereLight(0x9fb8ff, 0x2a2a3a, 2.1), sun: new THREE.DirectionalLight(0xb9eaff, 3.4) };
 lights.sun.position.set(-8, 16, 2); lights.sun.castShadow = true; lights.sun.shadow.mapSize.set(1024, 1024); Object.assign(lights.sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -30, far: 60 });
 scene.add(lights.hemi, lights.sun);
+// Fit the shadow map around the actual combat lane, rather than behind the player.
+lights.sun.target.position.set(0, 0, -14); scene.add(lights.sun.target);
+lights.sun.position.set(-8, 16, -8); lights.sun.shadow.normalBias = .035; lights.sun.shadow.bias = -.00015;
+// A small procedural studio environment adds soft reflections to metal, ice and water.
+const environmentScene = new THREE.Scene(); environmentScene.background = new THREE.Color(0x718798);
+const environmentShell = new THREE.Mesh(new THREE.SphereGeometry(30, 16, 8), new THREE.MeshBasicMaterial({ color: 0xb9dce8, side: THREE.BackSide }));
+environmentScene.add(environmentShell);
+const environmentPanel = new THREE.Mesh(new THREE.PlaneGeometry(12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.5, 1.8) }));
+environmentPanel.position.set(-8, 10, -10); environmentPanel.lookAt(0, 0, 0); environmentScene.add(environmentPanel);
+const environmentGenerator = new THREE.PMREMGenerator(renderer), environmentMap = environmentGenerator.fromScene(environmentScene, .02);
+scene.environment = environmentMap.texture; scene.environmentIntensity = .28;
+environmentGenerator.dispose(); environmentShell.geometry.dispose(); environmentShell.material.dispose(); environmentPanel.geometry.dispose(); environmentPanel.material.dispose();
 
 const state = { running: false, spraying: false, mode: null, health: 100, score: 0, levelScore: 0, level: 0, wave: 0, queue: [], spawnTimer: 0, waveTimer: 0, enemies: [], items: [], itemTimer: 0, boosts: emptyBoosts(), yaw: 0, pitch: 0, baseYaw: null, basePitch: null, dragX: 0, dragY: 0, dragging: false, groanTimer: 3, unlocked: loadProgress(localStorage) };
+const hands = new HandControls({ button: $('#gestureButton'), video: $('#handVideo'), status: $('#gestureStatus'), preview: $('#handPreview') });
+const routeUI = { card: $('#routeCard'), status: $('#routeStatus'), destination: $('#routeDestination'), progress: $('#routeProgress'), fade: $('#routeFade') };
+let travel = null;
+const canFire = () => state.running && !travel;
+$('#qualitySelect').addEventListener('change', e => {
+  quality.mode = e.target.value; quality.reset();
+  quality.level = quality.mode === 'auto' ? 0 : Number(quality.mode); applyQuality();
+});
 const raycaster = new THREE.Raycaster(), center = new THREE.Vector2(0, 0), clock = new THREE.Clock(), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), tmp3 = new THREE.Vector3();
 let world = null, worldTheme = null;
 function useTheme(theme) { const key = `${state.mode || 'child'}:${theme}`; if (worldTheme === key) return; world?.dispose(); world = buildScene(scene, theme, lights, state.mode || 'child'); worldTheme = key; }
@@ -65,7 +95,10 @@ const adultControls = document.createElement('div'); adultControls.id = 'adultCo
 adultControls.innerHTML = '<div class="ammo-readout"><small id="weaponName"></small><strong id="ammoCount"></strong><span id="reloadState"></span><i id="fuelBar"><b></b></i></div><div class="combat-buttons"><button id="weaponSwitch" aria-label="切換武器：步槍、狙擊槍、火焰槍">切換槍械</button><button id="scopeButton" aria-label="開鏡" aria-pressed="false">⊕ 開鏡</button><button id="reloadButton">換彈</button><button id="iceButton">❄ 冰爆</button><button id="fireButton" aria-label="按住射擊">射擊</button></div>';
 ui.shell.append(adultControls);
 const scopeOverlay = document.createElement('div'); scopeOverlay.id='scopeOverlay'; scopeOverlay.hidden=true; scopeOverlay.innerHTML='<div class="scope-ring"><i></i><b></b><span>CRYO OPTICS · 4×</span></div>'; ui.shell.append(scopeOverlay);
+let weaponHudKey = '';
 function renderWeapons() {
+  const key = [state.mode, state.running, loadout.selected, loadout.scoped, loadout.ammo.rifle, loadout.ammo.sniper, Math.ceil(loadout.ammo.flamer), Math.ceil(loadout.reloadLeft*10), Math.ceil(iceCooldown)].join('|');
+  if (weaponHudKey === key) return; weaponHudKey = key;
   const adult = state.mode==='adult' && state.running, kind = loadout.selected, cfg=WEAPONS[kind], flamer = kind==='flamer';
   adultControls.hidden=!adult; blaster.gun.visible=state.mode!=='adult';
   scopeOverlay.hidden=!(adult && loadout.scoped); ui.shell.classList.toggle('scoped', adult && loadout.scoped); ui.shell.classList.toggle('flamer', adult && flamer);
@@ -84,8 +117,8 @@ $('#weaponSwitch').onclick=()=>{if(!state.running)return; switchWeapon(loadout);
 $('#scopeButton').onclick=()=>{if(!state.running || loadout.reloadLeft>0 || loadout.selected==='flamer')return;loadout.scoped=!loadout.scoped;renderWeapons();};
 $('#reloadButton').onclick=reloadGun;
 $('#iceButton').onclick=()=>{if(!state.running || iceCooldown>0)return;iceCooldown=18;applyPowerUp(state,'bomb',state.enemies.map(e=>e.userData));sfx.freeze();announce('冰凍衝擊');};
-$('#fireButton').addEventListener('pointerdown',e=>{if(!state.running)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);state.spraying=true;sprayAt(targetEnemy(),0);renderWeapons();});
-document.addEventListener('keydown',e=>{if(!state.running||state.mode!=='adult'||e.repeat)return;if(e.code==='KeyR')reloadGun();if(e.code==='KeyQ')$('#weaponSwitch').click();if(e.code==='KeyE')$('#scopeButton').click();const pick={Digit1:'rifle',Digit2:'sniper',Digit3:'flamer'}[e.code];if(pick&&selectWeapon(loadout,pick)){state.spraying=false;renderWeapons();}if(e.code==='Space'){e.preventDefault();state.spraying=true;}});
+$('#fireButton').addEventListener('pointerdown',e=>{if(!canFire())return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);state.spraying=true;sprayAt(targetEnemy(),0);renderWeapons();});
+document.addEventListener('keydown',e=>{if(!canFire()||state.mode!=='adult'||e.repeat)return;if(e.code==='KeyR')reloadGun();if(e.code==='KeyQ')$('#weaponSwitch').click();if(e.code==='KeyE')$('#scopeButton').click();const pick={Digit1:'rifle',Digit2:'sniper',Digit3:'flamer'}[e.code];if(pick&&selectWeapon(loadout,pick)){state.spraying=false;renderWeapons();}if(e.code==='Space'){e.preventDefault();state.spraying=true;}});
 document.addEventListener('keyup',e=>{if(e.code==='Space')state.spraying=false;});
 window.addEventListener('blur',()=>{state.spraying=false;state.dragging=false;});
 
@@ -247,28 +280,79 @@ function updatePowerUpHud() {
 }
 
 // ── 關卡流程 ──
-function levelLabel() { const lv = LEVELS[state.level]; return `第 ${state.level + 1} 關 ${levelName(state.level)}・第 ${state.wave + 1}/${lv.waves.length} 波`; }
+function stationName(wave) { return STATION_NAMES[state.mode][state.level][wave]; }
+function levelLabel() { const lv = LEVELS[state.level]; return `${levelName(state.level)}・${stationName(state.wave)}・${state.wave + 1}/${lv.waves.length} 波`; }
 function startWave() { const source = waveTypes(state.level, state.wave); state.queue = state.mode === 'adult' ? [...source, ...source.slice(0, Math.ceil(source.length * .35))] : source.slice(0, Math.max(1, Math.ceil(source.length * .72))); state.spawnTimer = .3; ui.levelInfo.textContent = levelLabel(); announce(state.mode === 'child' ? `第 ${state.wave + 1} 波怪物來囉！` : state.wave === LEVELS[state.level].waves.length - 1 ? '最後一波逼近！' : `第 ${state.wave + 1} 波逼近`); sfx.wave(); }
 function updateSpawning(dt) {
   const alive = state.enemies.filter(e => e.userData.alive).length;
   if (state.queue.length) { state.spawnTimer -= dt; if (state.spawnTimer <= 0 && alive < Math.min(MODE_RULES[state.mode].maxEnemies, state.mode === 'adult' ? MAX_ALIVE + 2 : MAX_ALIVE)) { createZombie(state.queue.shift()); state.spawnTimer = state.mode === 'adult' ? .68 : 1.05; } return; }
-  if (alive) return;
-  state.waveTimer += dt; if (state.waveTimer < 1.6) return; state.waveTimer = 0;
-  if (state.wave + 1 < LEVELS[state.level].waves.length) { state.wave++; startWave(); } else levelComplete();
+  const result = nextStation(state.wave, LEVELS[state.level].waves.length, state.queue.length, alive);
+  if (result === 'fight') return;
+  state.waveTimer += dt; if (state.waveTimer < .85) return; state.waveTimer = 0;
+  if (result === 'advance') beginAdvance(); else levelComplete();
+}
+function resetCombatInput() {
+  state.spraying = false;
+  state.dragging = false;
+  hands.input.reset();
+  setSpraying(false);
+  setFlaming(false);
+  ui.crosshair.classList.remove('locked');
+  ui.meter.classList.remove('visible');
+}
+function positionStation(z) {
+  camera.position.z = z;
+  lights.sun.target.position.z = z - 18.8;
+  lights.sun.position.z = z - 12.8;
+}
+function closeRoute() {
+  travel = null;
+  routeUI.card.hidden = true;
+  routeUI.fade.style.opacity = '0';
+  ui.shell.classList.remove('advancing');
+}
+function beginAdvance() {
+  travel = createTravel(state.wave, camera.rotation.y, camera.rotation.x, matchMedia('(prefers-reduced-motion: reduce)').matches);
+  resetCombatInput();
+  for (const item of [...state.items]) removeItem(item);
+  loadout.scoped = false;
+  renderWeapons();
+  routeUI.status.textContent = '清場完成 · 前往下一個戰點';
+  routeUI.destination.textContent = stationName(state.wave + 1);
+  routeUI.progress.value = 0;
+  routeUI.card.hidden = false;
+  ui.shell.classList.add('advancing');
+}
+function updateAdvance(dt) {
+  const eased = stepTravel(travel, dt);
+  positionStation(travel.z);
+  camera.rotation.set(travel.pitch * (1 - eased), travel.yaw * (1 - eased), 0, 'YXZ');
+  routeUI.progress.value = travel.progress;
+  if (travel.reducedMotion) routeUI.fade.style.opacity = String(1 - Math.abs(2 * travel.progress - 1));
+  if (!travel.done) return;
+
+  closeRoute();
+  resetCombatInput();
+  state.yaw = state.pitch = 0;
+  state.baseYaw = state.basePitch = null;
+  state.itemTimer = 0;
+  state.wave++;
+  startWave();
 }
 function clearField() { [...state.enemies].forEach(removeEnemy); [...state.items].forEach(removeItem); for (const pool of [waterPool, shardPool, firePool, smokePool]) pool.items.length = 0; }
 let starting = false;
 async function startLevel(index, keepScore = false) {
   if (starting || !state.mode) return; starting = true; // 連點兩下只開始一次
   initAudio(); sfx.start();
-  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') { try { const permission = await DeviceOrientationEvent.requestPermission(); if (permission !== 'granted') announce('未允許感測器，可用手指拖曳視角'); } catch { announce('可用手指拖曳視角'); } }
+  if (!hands.enabled && typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') { try { const permission = await DeviceOrientationEvent.requestPermission(); if (permission !== 'granted') announce('未允許感測器，可用手指拖曳視角'); } catch { announce('可用手指拖曳視角'); } }
   clearField(); useTheme(LEVELS[index].theme); renderer.toneMappingExposure = state.mode === 'child' ? 1.35 : 1.08; document.body.dataset.mode = state.mode;
   Object.assign(state, { running: true, spraying: false, health: 100, score: keepScore ? state.score : 0, levelScore: 0, level: index, wave: 0, queue: [], waveTimer: 0, itemTimer: 5, boosts: emptyBoosts(), baseYaw: null, basePitch: null, groanTimer: 3, yaw: 0, pitch: 0 });
-  loadout=createLoadout();iceCooldown=0;renderWeapons();
+  loadout=createLoadout();iceCooldown=0;renderWeapons();hands.input.reset();quality.reset();
+  closeRoute(); positionStation(stationZ(0));
   camera.rotation.set(0, 0, 0); ui.panel.classList.add('hidden'); ui.levelInfo.classList.add('visible'); updateHud(); startWave(); clock.start(); starting = false;
 }
 function showPanel(title, text, action, onAction) { ui.title.textContent = title; ui.text.textContent = text; ui.start.textContent = action; ui.start.onclick = onAction; ui.start.hidden = !state.mode; renderLevelGrid(); ui.panel.classList.remove('hidden'); ui.levelInfo.classList.remove('visible'); }
-function stopPlay() { state.running = false; state.spraying = false; loadout.scoped=false; renderWeapons(); setSpraying(false); setFlaming(false); ui.shell.classList.remove('shielded', 'time-stopped'); ui.powerUp.classList.remove('visible'); ui.meter.classList.remove('visible'); }
+function stopPlay() { state.running = false; closeRoute(); resetCombatInput(); loadout.scoped=false; renderWeapons(); ui.shell.classList.remove('shielded', 'time-stopped'); ui.powerUp.classList.remove('visible'); }
 function levelComplete() {
   stopPlay(); sfx.levelClear(); const next = state.level + 1;
   if (next < LEVELS.length && next + 1 > state.unlocked) { state.unlocked = next + 1; saveProgress(localStorage, state.unlocked); }
@@ -292,7 +376,7 @@ function screenAngle() { return THREE.MathUtils.degToRad(screen.orientation?.ang
 // 把手機的方向換算成「手機背面鏡頭朝向」的左右 (yaw) 與上下 (pitch)，直拿、橫拿都正確
 function deviceLook(alpha, beta, gamma, orient) { const d = THREE.MathUtils.degToRad; deviceEuler.set(d(beta), d(alpha), -d(gamma), 'YXZ'); deviceQuat.setFromEuler(deviceEuler).multiply(backCameraQuat).multiply(screenQuat.setFromAxisAngle(zAxis, -orient)); lookEuler.setFromQuaternion(deviceQuat, 'YXZ'); return { yaw: lookEuler.y, pitch: lookEuler.x }; }
 function handleOrientation(event) {
-  if (!state.running || event.alpha == null) return; const look = deviceLook(event.alpha, event.beta ?? 90, event.gamma ?? 0, screenAngle());
+  if (!canFire() || hands.enabled || event.alpha == null) return; const look = deviceLook(event.alpha, event.beta ?? 90, event.gamma ?? 0, screenAngle());
   if (state.baseYaw == null) { state.baseYaw = look.yaw; state.basePitch = look.pitch; } // 開始時手機怎麼拿，就當作正前方
   state.yaw = clamp(relativeAngle(look.yaw, state.baseYaw) * GYRO_SENSITIVITY, -MAX_AIM_YAW, MAX_AIM_YAW); state.pitch = clamp((look.pitch - state.basePitch) * GYRO_SENSITIVITY, MIN_AIM_PITCH, MAX_AIM_PITCH);
 }
@@ -300,18 +384,28 @@ function handleOrientation(event) {
 // ── 主迴圈 ──
 function updateGroans(dt) { state.groanTimer -= dt; if (state.groanTimer > 0) return; state.groanTimer = 2.5 + Math.random() * 3; const alive = state.enemies.filter(e => e.userData.alive && e.userData.freeze < 100); if (alive.length) sfx.groan(alive[Math.floor(Math.random() * alive.length)].userData.distance); }
 function loop() {
-  requestAnimationFrame(loop); const dt = Math.min(clock.getDelta(), .05), elapsed = clock.elapsedTime;
-  world?.update(performance.now() / 1000); setSpraying(state.running && state.spraying && state.mode!=='adult', state.boosts.water > 0);
+  requestAnimationFrame(loop); const frameDt = clock.getDelta(), dt = Math.min(frameDt, .05), elapsed = clock.elapsedTime;
+  if (document.hidden) { quality.reset(); return; }
+  hands.update(performance.now());
+  const firing = canFire() && (state.spraying || (hands.enabled && hands.input.firing));
+  world?.update(performance.now() / 1000); setSpraying(state.running && firing && state.mode!=='adult', state.boosts.water > 0);
   const wasFlaming = flamingNow; flamingNow = false;
-  if (state.running) {
+  if (travel) {
+    updateAdvance(dt);
+    watchPerformance(frameDt);
+  } else if (state.running) {
+    if (hands.enabled && hands.input.tracked) {
+      state.yaw = (1 - 2 * hands.input.x) * MAX_AIM_YAW;
+      state.pitch = MAX_AIM_PITCH + (MIN_AIM_PITCH - MAX_AIM_PITCH) * hands.input.y;
+    }
     camera.rotation.y = stepAim(camera.rotation.y, state.yaw, dt, AIM_SMOOTHING, AIM_MAX_SPEED); camera.rotation.x = stepAim(camera.rotation.x, state.pitch, dt, AIM_SMOOTHING, AIM_MAX_SPEED); camera.updateMatrixWorld();
     tickBoosts(state.boosts, dt); updatePowerUpHud();
     if(state.mode==='adult'){tickWeapon(loadout,dt);iceCooldown=Math.max(0,iceCooldown-dt);renderWeapons();}
-    const enemy = targetEnemy(); if (state.spraying) sprayAt(enemy, dt); else { ui.crosshair.classList.toggle('locked', !!enemy); ui.meter.classList.remove('visible'); }
+    const enemy = targetEnemy(); if (firing) sprayAt(enemy, dt); else { ui.crosshair.classList.toggle('locked', !!enemy); ui.meter.classList.remove('visible'); }
     const enemyDt = dt * enemyTimeScale(state.boosts); for (const e of [...state.enemies]) { updateEnemy(e, enemyDt); if (!state.running) break; }
-    if (state.running) { updateItems(dt, elapsed); updateSpawning(dt); updateGroans(dt); watchPerformance(dt); }
+    if (state.running) { updateItems(dt, elapsed); updateSpawning(dt); updateGroans(dt); watchPerformance(frameDt); }
   }
-  firearm.update(dt, loadout, state.mode==='adult', performance.now()/1000, flamingNow || (wasFlaming && state.spraying)); setFlaming(flamingNow);
+  firearm.update(dt, loadout, state.mode==='adult', performance.now()/1000, flamingNow || (wasFlaming && firing)); setFlaming(flamingNow);
   updatePool(waterPool, dt); updatePool(shardPool, dt); updateBillboards(firePool, dt); updateBillboards(smokePool, dt);
   renderer.render(scene, camera);
 }
@@ -322,8 +416,9 @@ function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.asp
 window.addEventListener('resize', resize); resize();
 window.addEventListener('deviceorientation', handleOrientation, true); screen.orientation?.addEventListener?.('change', () => { state.baseYaw = null; });
 ui.mute.addEventListener('click', () => { initAudio(); toggleMute(); renderMute(); }); renderMute();
-canvas.addEventListener('pointerdown', e => { if (!state.running) return; e.preventDefault(); state.spraying = true; state.dragging = true; state.dragX = e.clientX; state.dragY = e.clientY; canvas.setPointerCapture?.(e.pointerId); });
-canvas.addEventListener('pointermove', e => { if (!state.dragging || e.pointerType !== 'mouse') return; state.yaw = clamp(state.yaw - (e.clientX - state.dragX) * .0018, -MAX_AIM_YAW, MAX_AIM_YAW); state.pitch = clamp(state.pitch - (e.clientY - state.dragY) * .0014, MIN_AIM_PITCH, MAX_AIM_PITCH); state.dragX = e.clientX; state.dragY = e.clientY; });
+canvas.addEventListener('pointerdown', e => { if (!canFire()) return; e.preventDefault(); state.spraying = true; state.dragging = true; state.dragX = e.clientX; state.dragY = e.clientY; canvas.setPointerCapture?.(e.pointerId); });
+canvas.addEventListener('pointermove', e => { if (!state.dragging || hands.enabled) return; state.yaw = clamp(state.yaw - (e.clientX - state.dragX) * .0018, -MAX_AIM_YAW, MAX_AIM_YAW); state.pitch = clamp(state.pitch - (e.clientY - state.dragY) * .0014, MIN_AIM_PITCH, MAX_AIM_PITCH); state.dragX = e.clientX; state.dragY = e.clientY; });
+document.addEventListener('visibilitychange', () => { state.spraying = false; state.dragging = false; setSpraying(false); setFlaming(false); clock.getDelta(); });
 window.addEventListener('pointerup', () => { state.spraying = false; state.dragging = false; }); window.addEventListener('pointercancel', () => { state.spraying = false; state.dragging = false; });
 // 擋掉連點兩下出現的「拷貝／翻譯」選單、長按選單與雙擊縮放
 for (const type of ['contextmenu', 'selectstart', 'dblclick', 'gesturestart']) document.addEventListener(type, e => e.preventDefault(), { passive: false });
@@ -338,5 +433,5 @@ function selectMode(mode) {
 }
 ui.modeButtons.forEach(button => button.addEventListener('click', () => selectMode(button.dataset.mode)));
 state.level = state.unlocked - 1; useTheme(LEVELS[state.level].theme);
-showPanel('冰水特攻隊', '轉動手機瞄準。小孩版使用花朵水槍，成人版使用步槍與狙擊槍。', '', () => {});
+showPanel('冰水特攻隊', '清完一波就會自動前往下一個戰點。選擇版本，開始冒險。', '', () => {});
 loop();

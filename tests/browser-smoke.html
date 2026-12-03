@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>MediaPipe Worker smoke test</title>
+<h1>MediaPipe Worker smoke test</h1><pre id="result">Loading real model in Worker…</pre>
+<script type="module">
+  const output = document.querySelector('#result');
+  const worker = new Worker('../src/hand-worker.js');
+  let phase = 'empty';
+  const timeout = setTimeout(() => { output.textContent = 'FAIL: timed out'; worker.terminate(); }, 45000);
+  worker.onerror = e => { output.textContent = `FAIL: ${e.message}`; clearTimeout(timeout); worker.terminate(); };
+  worker.onmessage = async ({ data }) => {
+    if (data.type === 'ready') {
+      output.textContent = 'Model ready. Running inference on an empty frame…';
+      const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480;
+      const g = canvas.getContext('2d'); g.fillStyle = '#777'; g.fillRect(0, 0, 640, 480);
+      const bitmap = await createImageBitmap(canvas);
+      worker.postMessage({ type: 'frame', bitmap, time: performance.now() }, [bitmap]);
+    } else if (data.type === 'result' && phase === 'empty' && data.points === null) {
+      phase = 'hand'; output.textContent = 'Empty image passed. Testing Google pointing_up.jpg…';
+      try {
+        const response = await fetch('https://storage.googleapis.com/mediapipe-assets/pointing_up.jpg');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const bitmap = await createImageBitmap(await response.blob());
+        worker.postMessage({ type: 'frame', bitmap, time: performance.now() }, [bitmap]);
+      } catch (error) { output.textContent = `FAIL: fixture ${error.message}`; clearTimeout(timeout); worker.terminate(); }
+    } else {
+      output.textContent = data.type === 'result' && phase === 'hand' && data.points?.length === 21 ? 'PASS: real MediaPipe model loaded; empty image returned no hand; Google pointing_up.jpg returned 21 landmarks.' : `FAIL: ${JSON.stringify(data)}`;
+      clearTimeout(timeout); worker.terminate();
+    }
+  };
+  worker.postMessage({ type: 'init' });
+</script></html>
