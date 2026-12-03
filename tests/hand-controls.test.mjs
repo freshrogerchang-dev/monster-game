@@ -45,7 +45,7 @@ test('inference timeout releases camera and disables shooting', async () => {
   s.controls.busy = true; s.controls.lastFrame = 0; s.controls.input.firing = true; s.controls.update(6000);
   assert.equal(s.controls.enabled, false); assert.equal(s.controls.input.firing, false); assert.equal(media.track.stopped, true);
 });
-test('blur disarms pinch without closing camera', async () => {
+test('blur disarms the trigger without closing camera', async () => {
   const s = setup(async () => stream()); await s.controls.start(); s.controls.input.firing = true;
   s.events.blur(); assert.equal(s.controls.input.firing, false); assert.equal(s.controls.enabled, true); s.controls.stop();
 });

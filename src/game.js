@@ -1,5 +1,5 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
-import { HandControls } from './hand-controls.js';
+import { HandControls } from './hand-controls.js?v=lift1';
 import { FrameQuality, qualityRatios, QUALITY_NAMES } from './quality.js';
 import { bakeStatic, buildScene } from './scene.js?v=rail1';
 import { createFirearm } from './weapon-model.js?v=flame1';
@@ -11,6 +11,7 @@ import { createTravel, nextStation, stationZ, stepTravel } from './route.js';
 import { advanceEnemy, applyModeStats, applyPowerUp, applyWater, clamp, emptyBoosts, enemyTimeScale, MODE_RULES, MAX_AIM_PITCH, MAX_AIM_YAW, MIN_AIM_PITCH, POWER_UP_TYPES, relativeAngle, resolveContact, stepAim, tickBoosts } from './mechanics.js';
 
 const EYE_HEIGHT = 2.05, GYRO_SENSITIVITY = .5, AIM_SMOOTHING = 3, AIM_MAX_SPEED = .9;
+const HAND_AIM_SMOOTHING = 13, HAND_AIM_MAX_SPEED = 3.6;
 const POWER_UPS = {
   water: { label: '超級水柱', icon: '💧', color: 0x3fd8ff },
   bomb: { label: '冰凍炸彈', icon: '❄️', color: 0xb8f6ff },
@@ -394,11 +395,16 @@ function loop() {
     updateAdvance(dt);
     watchPerformance(frameDt);
   } else if (state.running) {
-    if (hands.enabled && hands.input.tracked) {
+    const handAim = hands.enabled && hands.input.tracked;
+    if (handAim) {
       state.yaw = (1 - 2 * hands.input.x) * MAX_AIM_YAW;
       state.pitch = MAX_AIM_PITCH + (MIN_AIM_PITCH - MAX_AIM_PITCH) * hands.input.y;
     }
-    camera.rotation.y = stepAim(camera.rotation.y, state.yaw, dt, AIM_SMOOTHING, AIM_MAX_SPEED); camera.rotation.x = stepAim(camera.rotation.x, state.pitch, dt, AIM_SMOOTHING, AIM_MAX_SPEED); camera.updateMatrixWorld();
+    const aimSmoothing = handAim ? HAND_AIM_SMOOTHING : AIM_SMOOTHING;
+    const aimSpeed = handAim ? HAND_AIM_MAX_SPEED : AIM_MAX_SPEED;
+    camera.rotation.y = stepAim(camera.rotation.y, state.yaw, dt, aimSmoothing, aimSpeed);
+    camera.rotation.x = stepAim(camera.rotation.x, state.pitch, dt, aimSmoothing, aimSpeed);
+    camera.updateMatrixWorld();
     tickBoosts(state.boosts, dt); updatePowerUpHud();
     if(state.mode==='adult'){tickWeapon(loadout,dt);iceCooldown=Math.max(0,iceCooldown-dt);renderWeapons();}
     const enemy = targetEnemy(); if (firing) sprayAt(enemy, dt); else { ui.crosshair.classList.toggle('locked', !!enemy); ui.meter.classList.remove('visible'); }

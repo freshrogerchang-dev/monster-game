@@ -35,7 +35,7 @@
     <aside class="play-settings" aria-label="操控與畫質">
       <div class="settings-row"><button id="gestureButton" type="button" aria-pressed="false">啟用手勢</button>
         <label for="qualitySelect">畫質 <select id="qualitySelect"><option value="auto">自動</option><option value="0">精緻</option><option value="1">均衡</option><option value="2">流暢</option></select></label></div>
-      <span id="gestureStatus" role="status">食指瞄準 · 捏合射擊</span>
+      <span id="gestureStatus" role="status">移動手掌瞄準 · 食指上翹射擊</span>
       <small id="performanceReadout">自動畫質 · 遊戲開始後測量</small>
       <div id="handPreview" hidden><video id="handVideo" autoplay muted playsinline aria-label="本機手勢相機預覽"></video><span>鏡像預覽 · 影像不會上傳</span></div>
     </aside>
@@ -49,9 +49,9 @@
       </div>
       <button id="startButton" class="start-level" type="button" hidden>開始</button>
       <div id="levelGrid" class="level-grid" aria-label="選擇關卡"></div>
-      <small>手勢：移動食指瞄準，捏合拇指持續射擊，放開停止。<br>點左下角「啟用手勢」允許相機；也可使用手機體感或拖曳。</small>
+      <small>手勢：移動整隻手瞄準。食指向上翹持續射擊，放下停止。<br>點左下角「啟用手勢」允許相機；也可使用手機體感或拖曳。</small>
     </section>
   </main>
-  <script type="module" src="src/game.js?v=rail1"></script>
+  <script type="module" src="src/game.js?v=lift1"></script>
 </body>
 </html>

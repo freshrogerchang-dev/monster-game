@@ -1,4 +1,4 @@
-import { GestureInput } from './gesture-math.js';
+import { GestureInput } from './gesture-math.js?v=lift1';
 
 export class HandControls {
   constructor({ button, video, status, preview }) {
@@ -44,8 +44,8 @@ export class HandControls {
       this.video.srcObject = stream; await this.video.play(); await ready;
       if (generation !== this.generation) return;
       this.preview.hidden = false; this.busy = false; this.lastFrame = -Infinity; this.lastVideoTime = -1;
-      this.timer = setInterval(() => this.capture(), 40);
-      this.say('伸出食指瞄準，再捏合拇指射擊');
+      this.timer = setInterval(() => this.capture(), 33);
+      this.say('移動手掌瞄準 · 食指上翹射擊');
     } catch (error) {
       if (generation === this.generation) this.fail(error.name === 'NotAllowedError' ? '未允許相機；可繼續用滑鼠／觸控' : error.name === 'NotFoundError' ? '找不到相機；可繼續用滑鼠／觸控' : '手勢啟動失敗，請檢查相機與網路後重試');
     }
@@ -64,7 +64,7 @@ export class HandControls {
     this.input.expire(now);
     if (this.enabled && !this.preview.hidden) {
       if (this.busy && now - this.lastFrame > 5000) { this.fail('手勢辨識逾時，請重新啟用'); return; }
-      this.say(this.input.tracked ? this.input.firing ? '● 射擊中 · 放開捏合停止' : this.input.armed ? '已追蹤 · 捏合射擊' : '先放開捏合，再開始射擊' : '請將一隻手放入鏡頭');
+      this.say(this.input.tracked ? this.input.firing ? '● 射擊中 · 放下食指停止' : this.input.armed ? '已追蹤 · 食指上翹射擊' : '先放下食指，再上翹射擊' : '請將一隻手放入鏡頭');
     }
   }
   fail(message) { this.stop(); this.say(message); }
@@ -74,6 +74,6 @@ export class HandControls {
     this.worker?.terminate(); this.worker = null;
     this.stream?.getTracks().forEach(t => t.stop()); this.stream = null;
     this.video.pause(); this.video.srcObject = null; this.preview.hidden = true; this.input.reset();
-    this.button.textContent = '啟用手勢'; this.button.setAttribute('aria-pressed', 'false'); this.say('食指瞄準 · 捏合射擊');
+    this.button.textContent = '啟用手勢'; this.button.setAttribute('aria-pressed', 'false'); this.say('移動手掌瞄準 · 食指上翹射擊');
   }
 }
