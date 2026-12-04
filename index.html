@@ -39,7 +39,7 @@
         <label for="gestureMode">模式 <select id="gestureMode"><option value="dual" selected>雙手</option><option value="single">單手</option></select></label>
         <button id="calibrateAim" type="button" disabled>校正準星</button>
       </div>
-      <span id="gestureStatus" role="status">右手瞄準 · 左手後拉射擊</span>
+      <span id="gestureStatus" role="status">右手食指扣下射擊 · 左手收回換彈</span>
       <small id="performanceReadout">自動畫質 · 遊戲開始後測量</small>
       <div id="handPreview" hidden><video id="handVideo" autoplay muted playsinline aria-label="本機手勢相機預覽"></video><span>鏡像預覽 · 影像不會上傳</span></div>
     </aside>
@@ -53,9 +53,9 @@
       </div>
       <button id="startButton" class="start-level" type="button" hidden>開始</button>
       <div id="levelGrid" class="level-grid" aria-label="選擇關卡"></div>
-      <small>雙手手勢：右手瞄準，左手往回拉射擊，抬起虛擬槍管換彈。<br>點左下角「啟用手勢」，或切換為單手模式。</small>
+      <small>雙手手勢：左手在前、右手在後。右手食指彎下射擊，左手收向身體換彈。<br>點左下角「啟用手勢」，或切換為單手模式。</small>
     </section>
   </main>
-  <script type="module" src="src/game.js?v=dual1"></script>
+  <script type="module" src="src/game.js?v=trigger1"></script>
 </body>
 </html>

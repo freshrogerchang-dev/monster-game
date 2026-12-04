@@ -1,5 +1,5 @@
 import { GestureInput } from './gesture-math.js?v=dual1';
-import { TwoHandInput } from './two-hand-input.js?v=dual1';
+import { TwoHandInput } from './two-hand-input.js?v=trigger1';
 
 export class HandControls {
   constructor({ button, video, status, preview, mode, calibrate }) {
@@ -24,7 +24,7 @@ export class HandControls {
     window.addEventListener('blur', () => this.input.reset());
   }
   get dual() { return this.input === this.inputs.dual; }
-  get instructions() { return this.dual ? '右手瞄準 · 左手後拉射擊' : '移動手掌瞄準 · 食指上翹射擊'; }
+  get instructions() { return this.dual ? '右手食指扣下射擊 · 左手收回換彈' : '移動手掌瞄準 · 食指上翹射擊'; }
   say(text) { if (this.status.textContent !== text) this.status.textContent = text; }
   async start() {
     if (this.enabled) return;
@@ -85,7 +85,8 @@ export class HandControls {
       if (this.busy && now - this.lastFrame > 5000) { this.fail('手勢辨識逾時，請重新啟用'); return; }
       if (this.calibrateAt) {
         if (now < this.calibrateAt) { this.say(`請擺好瞄準姿勢 · ${Math.ceil((this.calibrateAt - now) / 1000)} 秒後校正`); return; }
-        if (!this.input.aimHeld && this.input.calibrate()) {
+        if (this.input.calibrate()) {
+          this.input.reset();
           this.calibrateAt = 0;
           this.calibratedUntil = now + 1300;
         } else if (now < this.calibrateAt + 4000) { this.say('請將手放回鏡頭，保持瞄準姿勢'); return; }
@@ -100,10 +101,10 @@ export class HandControls {
       if (now < this.calibratedUntil) this.say(this.calibrationMessage);
       else if (this.dual) {
         if (!this.input.tracked) this.say('請讓雙手同時入鏡，右手靠身體');
-        else if (this.input.aimHeld) this.say('抬槍換彈 · 放平後繼續');
-        else if (this.input.pumped) this.say('左手送回前方，再拉一次');
-        else if (!this.input.extension) this.say('左手往前伸，讓雙手在畫面中分開');
-        else this.say('左手後拉射擊 · 雙手握姿抬槍換彈');
+        else if (this.input.reloading) this.say('左手收回換彈 · 送回前方繼續');
+        else if (!this.input.extension) this.say('左手在前、右手在後，讓雙手稍微錯開');
+        else if (!this.input.indexReady) this.say('伸開右手食指，再扣下一發');
+        else this.say(this.instructions);
       } else this.say(this.input.tracked ? this.input.firing ? '● 射擊中 · 放下食指停止' : this.input.armed ? '已追蹤 · 食指上翹射擊' : '先放下食指，再上翹射擊' : '請將一隻手放入鏡頭');
     }
   }

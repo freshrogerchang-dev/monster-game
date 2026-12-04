@@ -1,5 +1,5 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
-import { HandControls } from './hand-controls.js?v=dual1';
+import { HandControls } from './hand-controls.js?v=trigger1';
 import { handPitch } from './gesture-math.js?v=dual1';
 import { FrameQuality, qualityRatios, QUALITY_NAMES } from './quality.js';
 import { bakeStatic, buildScene } from './scene.js?v=rail1';
@@ -394,12 +394,12 @@ function loop() {
   hands.update(now);
   const twoHandsReady = hands.dual && hands.enabled && hands.input.tracked && !hands.calibrateAt && canFire();
   const reloadGesture = twoHandsReady && hands.input.takeAction('reload', now);
-  const pumpGesture = twoHandsReady && !hands.input.aimHeld && hands.input.takeAction('pump', now);
+  const shotGesture = twoHandsReady && !hands.input.reloading && hands.input.takeAction('shot', now);
   const burstWeapon = state.mode === 'child' || loadout.selected === 'flamer';
-  if (!twoHandsReady || hands.input.aimHeld) gestureBurst = 0;
-  if (pumpGesture && burstWeapon) gestureBurst = .20;
-  const firing = canFire() && (state.spraying || (hands.enabled && hands.input.firing)
-    || (burstWeapon ? gestureBurst > 0 : pumpGesture));
+  if (!twoHandsReady || hands.input.reloading) gestureBurst = 0;
+  if (shotGesture && burstWeapon) gestureBurst = .20;
+  const firing = canFire() && (state.spraying || (hands.enabled && !hands.calibrateAt && hands.input.firing)
+    || (burstWeapon ? gestureBurst > 0 : shotGesture));
   gestureBurst = Math.max(0, gestureBurst - dt);
   world?.update(performance.now() / 1000); setSpraying(state.running && firing && state.mode!=='adult', state.boosts.water > 0);
   const wasFlaming = flamingNow; flamingNow = false;

@@ -47,52 +47,56 @@ test('lifting the finger keeps aim stable and moving the hand responds in one fr
   input.update(hand(.08, .3), 66);
   assert.ok(input.x > .6 && input.x < 1);
 });
-function grip(leftX, leftY = .5, rightX = .35, rightY = .5) {
+function grip(leftX, leftY = .5, rightX = .35, rightY = .5, pressed = false, leftScale = 1) {
   const make = (side, x, y) => {
     const points = hand(0, x, y);
-    points[0] = { x, y: y + .07 };
+    const scale = side === 'Left' ? leftScale : 1;
+    points[0] = { x, y: y + .07 * scale };
     points[9] = { x, y };
-    points[17] = { x: x + .06, y };
+    points[17] = { x: x + .06 * scale, y };
+    points[6] = { x: x + .04, y };
+    points[8] = { x: pressed ? x + .016 : x + .075, y: pressed ? y + .034 : y };
     return { side, points };
   };
   return [make('Right', rightX, rightY), make('Left', leftX, leftY)];
 }
-test('left pull produces one shot until extended again; loss cancels pending actions', () => {
+test('right index bends once per press; tracking loss cancels and disarms', () => {
   const input = new TwoHandInput();
-  input.updateHands(grip(.53), 0);
-  input.updateHands(grip(.47), 33);
-  assert.equal(input.takeAction('pump', 33), true);
-  assert.equal(input.takeAction('pump', 34), false);
-  input.updateHands(grip(.46).reverse(), 66);
-  assert.equal(input.takeAction('pump', 66), false);
+  const pressed = grip(.53, .5, .35, .5, true);
+  input.updateHands(pressed, 0);
+  assert.equal(input.takeAction('shot', 0), false);
+  input.updateHands(grip(.53), 16);
+  input.updateHands(pressed, 33);
+  assert.equal(input.takeAction('shot', 33), true);
+  assert.equal(input.takeAction('shot', 34), false);
+  input.updateHands([...pressed].reverse(), 66);
+  assert.equal(input.takeAction('shot', 66), false);
   input.updateHands(grip(.53), 99);
-  input.updateHands(grip(.47), 132);
-  input.updateHands(grip(.47).slice(0, 1), 150);
-  assert.equal(input.takeAction('pump', 150), false);
-  assert.equal(input.tracked, false);
+  input.updateHands(pressed, 132);
+  input.updateHands(pressed.slice(0, 1), 150);
+  assert.equal(input.takeAction('shot', 150), false);
+  input.updateHands(pressed, 170);
+  assert.equal(input.takeAction('shot', 170), false);
 });
-test('sustained barrel lift reloads once and freezes aim, lower to rearm', () => {
+test('left pull reloads once, blocks a simultaneous shot and rearms after extension', () => {
   const input = new TwoHandInput();
   input.updateHands(grip(.53), 0);
-  const x = input.x;
-  input.updateHands(grip(.43, .30, .37, .55), 33);
-  assert.equal(input.takeAction('reload', 33), false);
-  input.updateHands(grip(.43, .29, .37, .55), 165);
-  assert.equal(input.x, x);
-  assert.equal(input.takeAction('reload', 165), true);
-  assert.equal(input.takeAction('pump', 165), false);
-  input.updateHands(grip(.43, .29, .37, .55), 250);
-  assert.equal(input.takeAction('reload', 250), false);
-  input.updateHands(grip(.53), 280);
-  input.updateHands(grip(.43, .27), 320);
-  input.updateHands(grip(.43, .27), 460);
-  assert.equal(input.takeAction('reload', 460), true);
+  const both = grip(.46, .5, .35, .5, true);
+  input.updateHands(both, 33);
+  assert.equal(input.takeAction('reload', 33), true);
+  assert.equal(input.takeAction('shot', 33), false);
+  input.updateHands(both, 66);
+  assert.equal(input.takeAction('reload', 66), false);
+  input.updateHands(grip(.53), 99);
+  input.updateHands(grip(.53, .5, .35, .5, false, .72), 132);
+  assert.equal(input.takeAction('reload', 132), true);
+  assert.equal(input.takeAction('shot', 132), false);
 });
-test('a two-hand translation does not pump and calibration maps the current pose to neutral', () => {
+test('a two-hand translation does not reload and calibration maps the current pose to neutral', () => {
   const input = new TwoHandInput();
   input.updateHands(grip(.53, .68, .35, .68), 0);
   input.updateHands(grip(.62, .68, .44, .68), 33);
-  assert.equal(input.takeAction('pump', 33), false);
+  assert.equal(input.takeAction('reload', 33), false);
   assert.equal(input.calibrate(), true);
   input.updateHands(grip(.62, .68, .44, .68), 66);
   assert.equal(input.x, .5);
