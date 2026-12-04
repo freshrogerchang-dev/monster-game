@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readHand, GestureInput } from '../src/gesture-math.js';
+import { readHand, GestureInput, handPitch } from '../src/gesture-math.js';
+import { TwoHandInput } from '../src/two-hand-input.js';
 import { FrameQuality, qualityRatios } from '../src/quality.js';
 
 function hand(lift, x = .5, y = .5, sideways = .01) {
@@ -45,6 +46,58 @@ test('lifting the finger keeps aim stable and moving the hand responds in one fr
   assert.ok(input.firing);
   input.update(hand(.08, .3), 66);
   assert.ok(input.x > .6 && input.x < 1);
+});
+function grip(leftX, leftY = .5, rightX = .35, rightY = .5) {
+  const make = (side, x, y) => {
+    const points = hand(0, x, y);
+    points[0] = { x, y: y + .07 };
+    points[9] = { x, y };
+    points[17] = { x: x + .06, y };
+    return { side, points };
+  };
+  return [make('Right', rightX, rightY), make('Left', leftX, leftY)];
+}
+test('left pull produces one shot until extended again; loss cancels pending actions', () => {
+  const input = new TwoHandInput();
+  input.updateHands(grip(.53), 0);
+  input.updateHands(grip(.47), 33);
+  assert.equal(input.takeAction('pump', 33), true);
+  assert.equal(input.takeAction('pump', 34), false);
+  input.updateHands(grip(.46).reverse(), 66);
+  assert.equal(input.takeAction('pump', 66), false);
+  input.updateHands(grip(.53), 99);
+  input.updateHands(grip(.47), 132);
+  input.updateHands(grip(.47).slice(0, 1), 150);
+  assert.equal(input.takeAction('pump', 150), false);
+  assert.equal(input.tracked, false);
+});
+test('sustained barrel lift reloads once and freezes aim, lower to rearm', () => {
+  const input = new TwoHandInput();
+  input.updateHands(grip(.53), 0);
+  const x = input.x;
+  input.updateHands(grip(.43, .30, .37, .55), 33);
+  assert.equal(input.takeAction('reload', 33), false);
+  input.updateHands(grip(.43, .29, .37, .55), 165);
+  assert.equal(input.x, x);
+  assert.equal(input.takeAction('reload', 165), true);
+  assert.equal(input.takeAction('pump', 165), false);
+  input.updateHands(grip(.43, .29, .37, .55), 250);
+  assert.equal(input.takeAction('reload', 250), false);
+  input.updateHands(grip(.53), 280);
+  input.updateHands(grip(.43, .27), 320);
+  input.updateHands(grip(.43, .27), 460);
+  assert.equal(input.takeAction('reload', 460), true);
+});
+test('a two-hand translation does not pump and calibration maps the current pose to neutral', () => {
+  const input = new TwoHandInput();
+  input.updateHands(grip(.53, .68, .35, .68), 0);
+  input.updateHands(grip(.62, .68, .44, .68), 33);
+  assert.equal(input.takeAction('pump', 33), false);
+  assert.equal(input.calibrate(), true);
+  input.updateHands(grip(.62, .68, .44, .68), 66);
+  assert.equal(input.x, .5);
+  assert.equal(handPitch(input.y, true, -.22, .2), 0);
+  assert.ok(handPitch(.5, false, -.22, .2) > 0);
 });
 test('quality tiers never increase resolution on a low DPI display', () => {
   for (const dpr of [.75, 1, 1.5, 2, 3]) { const ratios = qualityRatios(dpr); assert.ok(ratios[0] >= ratios[1] && ratios[1] >= ratios[2]); assert.ok(ratios[0] <= dpr); }

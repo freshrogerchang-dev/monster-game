@@ -9,6 +9,8 @@
 [hidden] { display: none !important; }
 .play-settings { position: absolute; z-index: 12; left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); width: min(310px, calc(100vw - 28px)); padding: 12px; border: 1px solid #7ddce850; border-radius: 16px; background: #07151df2; color: #dffcff; box-shadow: 0 8px 30px #0005; font-size: .78rem; }
 .settings-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.gesture-options { margin-top: 6px; }
+.play-settings button:disabled { opacity: .55; cursor: default; }
 .play-settings button, .play-settings select { min-height: 44px; border: 1px solid #78c6d1; border-radius: 10px; background: #12323e; color: #e7fbff; padding: 6px 9px; font: inherit; cursor: pointer; }
 .play-settings button[aria-pressed="true"] { background: #11695e; border-color: #7cf4c9; }
 .play-settings > span, .play-settings > small { display: block; margin-top: 7px; line-height: 1.5; }
@@ -21,7 +23,7 @@ button:focus-visible, select:focus-visible { outline: 3px solid #ffe373; outline
   .play-settings { padding: 8px 10px; width: 265px; }
   #handPreview { position: absolute; bottom: calc(100% + 8px); left: 0; }
   #handPreview span { background: #07151df2; padding: 4px; }
-  .panel { padding-bottom: 155px !important; justify-content: start; align-content: start; }
+  .panel { padding-bottom: 200px !important; justify-content: start; align-content: start; }
   .panel h1 { margin-top: 20px; }
   .panel .eyebrow { margin-top: 8px; }
   body[data-mode="adult"] .play-settings { bottom: max(110px, calc(env(safe-area-inset-bottom) + 100px)); }

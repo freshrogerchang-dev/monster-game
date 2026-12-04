@@ -1,5 +1,6 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
-import { HandControls } from './hand-controls.js?v=lift1';
+import { HandControls } from './hand-controls.js?v=dual1';
+import { handPitch } from './gesture-math.js?v=dual1';
 import { FrameQuality, qualityRatios, QUALITY_NAMES } from './quality.js';
 import { bakeStatic, buildScene } from './scene.js?v=rail1';
 import { createFirearm } from './weapon-model.js?v=flame1';
@@ -69,7 +70,8 @@ scene.environment = environmentMap.texture; scene.environmentIntensity = .28;
 environmentGenerator.dispose(); environmentShell.geometry.dispose(); environmentShell.material.dispose(); environmentPanel.geometry.dispose(); environmentPanel.material.dispose();
 
 const state = { running: false, spraying: false, mode: null, health: 100, score: 0, levelScore: 0, level: 0, wave: 0, queue: [], spawnTimer: 0, waveTimer: 0, enemies: [], items: [], itemTimer: 0, boosts: emptyBoosts(), yaw: 0, pitch: 0, baseYaw: null, basePitch: null, dragX: 0, dragY: 0, dragging: false, groanTimer: 3, unlocked: loadProgress(localStorage) };
-const hands = new HandControls({ button: $('#gestureButton'), video: $('#handVideo'), status: $('#gestureStatus'), preview: $('#handPreview') });
+const hands = new HandControls({ button: $('#gestureButton'), video: $('#handVideo'), status: $('#gestureStatus'), preview: $('#handPreview'), mode: $('#gestureMode'), calibrate: $('#calibrateAim') });
+let gestureBurst = 0;
 const routeUI = { card: $('#routeCard'), status: $('#routeStatus'), destination: $('#routeDestination'), progress: $('#routeProgress'), fade: $('#routeFade') };
 let travel = null;
 const canFire = () => state.running && !travel;
@@ -293,6 +295,7 @@ function updateSpawning(dt) {
   if (result === 'advance') beginAdvance(); else levelComplete();
 }
 function resetCombatInput() {
+  gestureBurst = 0;
   state.spraying = false;
   state.dragging = false;
   hands.input.reset();
@@ -387,8 +390,17 @@ function updateGroans(dt) { state.groanTimer -= dt; if (state.groanTimer > 0) re
 function loop() {
   requestAnimationFrame(loop); const frameDt = clock.getDelta(), dt = Math.min(frameDt, .05), elapsed = clock.elapsedTime;
   if (document.hidden) { quality.reset(); return; }
-  hands.update(performance.now());
-  const firing = canFire() && (state.spraying || (hands.enabled && hands.input.firing));
+  const now = performance.now();
+  hands.update(now);
+  const twoHandsReady = hands.dual && hands.enabled && hands.input.tracked && !hands.calibrateAt && canFire();
+  const reloadGesture = twoHandsReady && hands.input.takeAction('reload', now);
+  const pumpGesture = twoHandsReady && !hands.input.aimHeld && hands.input.takeAction('pump', now);
+  const burstWeapon = state.mode === 'child' || loadout.selected === 'flamer';
+  if (!twoHandsReady || hands.input.aimHeld) gestureBurst = 0;
+  if (pumpGesture && burstWeapon) gestureBurst = .20;
+  const firing = canFire() && (state.spraying || (hands.enabled && hands.input.firing)
+    || (burstWeapon ? gestureBurst > 0 : pumpGesture));
+  gestureBurst = Math.max(0, gestureBurst - dt);
   world?.update(performance.now() / 1000); setSpraying(state.running && firing && state.mode!=='adult', state.boosts.water > 0);
   const wasFlaming = flamingNow; flamingNow = false;
   if (travel) {
@@ -398,7 +410,7 @@ function loop() {
     const handAim = hands.enabled && hands.input.tracked;
     if (handAim) {
       state.yaw = (1 - 2 * hands.input.x) * MAX_AIM_YAW;
-      state.pitch = MAX_AIM_PITCH + (MIN_AIM_PITCH - MAX_AIM_PITCH) * hands.input.y;
+      state.pitch = handPitch(hands.input.y, !!hands.input.center, MIN_AIM_PITCH, MAX_AIM_PITCH);
     }
     const aimSmoothing = handAim ? HAND_AIM_SMOOTHING : AIM_SMOOTHING;
     const aimSpeed = handAim ? HAND_AIM_MAX_SPEED : AIM_MAX_SPEED;
@@ -406,6 +418,10 @@ function loop() {
     camera.rotation.x = stepAim(camera.rotation.x, state.pitch, dt, aimSmoothing, aimSpeed);
     camera.updateMatrixWorld();
     tickBoosts(state.boosts, dt); updatePowerUpHud();
+    if (reloadGesture) {
+      if (state.mode === 'adult') reloadGun();
+      else { sfx.reload(); announce('水槍就緒'); }
+    }
     if(state.mode==='adult'){tickWeapon(loadout,dt);iceCooldown=Math.max(0,iceCooldown-dt);renderWeapons();}
     const enemy = targetEnemy(); if (firing) sprayAt(enemy, dt); else { ui.crosshair.classList.toggle('locked', !!enemy); ui.meter.classList.remove('visible'); }
     const enemyDt = dt * enemyTimeScale(state.boosts); for (const e of [...state.enemies]) { updateEnemy(e, enemyDt); if (!state.running) break; }

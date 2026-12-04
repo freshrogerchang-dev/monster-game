@@ -3,7 +3,7 @@
 <h1>MediaPipe Worker smoke test</h1><pre id="result">Loading real model in Worker…</pre>
 <script type="module">
   const output = document.querySelector('#result');
-  const worker = new Worker('../src/hand-worker.js');
+  const worker = new Worker('../src/hand-worker.js?v=dual1');
   let phase = 'empty';
   const timeout = setTimeout(() => { output.textContent = 'FAIL: timed out'; worker.terminate(); }, 45000);
   worker.onerror = e => { output.textContent = `FAIL: ${e.message}`; clearTimeout(timeout); worker.terminate(); };
@@ -19,13 +19,26 @@
       try {
         const response = await fetch('https://storage.googleapis.com/mediapipe-assets/pointing_up.jpg');
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const bitmap = await createImageBitmap(await response.blob());
+        const photo = await createImageBitmap(await response.blob());
+        const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480;
+        const ctx = canvas.getContext('2d');
+        const scale = Math.min(290 / photo.width, 440 / photo.height);
+        const width = photo.width * scale, height = photo.height * scale;
+        ctx.drawImage(photo, 15, 20, width, height);
+        ctx.translate(640, 0); ctx.scale(-1, 1);
+        ctx.drawImage(photo, 15, 20, width, height);
+        photo.close();
+        const bitmap = await createImageBitmap(canvas);
         worker.postMessage({ type: 'frame', bitmap, time: performance.now() }, [bitmap]);
       } catch (error) { output.textContent = `FAIL: fixture ${error.message}`; clearTimeout(timeout); worker.terminate(); }
     } else {
-      output.textContent = data.type === 'result' && phase === 'hand' && data.points?.length === 21 ? 'PASS: real MediaPipe model loaded; empty image returned no hand; Google pointing_up.jpg returned 21 landmarks.' : `FAIL: ${JSON.stringify(data)}`;
+      const sides = data.hands?.map(hand => hand.side).sort().join(',');
+      const validHands = data.hands?.every(hand => hand.points?.length === 21);
+      output.textContent = data.type === 'result' && phase === 'hand' && sides === 'Left,Right' && validHands
+        ? 'PASS: real MediaPipe model detected left and right hands with 21 landmarks each; empty image returned no hands.'
+        : `FAIL: ${data.message || 'detected sides: ' + sides}`;
       clearTimeout(timeout); worker.terminate();
     }
   };
-  worker.postMessage({ type: 'init' });
+  worker.postMessage({ type: 'init', numHands: 2 });
 </script></html>
